@@ -1,6 +1,370 @@
-## Student Name:
-## Student ID: 
+## Student Name: Brandon Ngo
+## Student ID: 218777714
 
-Prompt #1: {}
-Response #1: {}
+Prompt #1: {
+DO NOT START CODING YET! Before we start are there any ambiguities or missing clarifications?
+
+This is the problem summary:
+
+```
+Design and implement an Event Registration with Waitlist system. Implement a Python module that manages registration for a single event with a fixed capacity. The system must:
+• Accept a fixed capacity.
+• Register users until capacity is reached.
+• Place additional users into a FIFO waitlist.
+• Automatically promote the earliest waitlisted user when a registered user cancels.
+• Prevent duplicate registrations.
+• Allow users to query their current status.
+
+The system must ensure that:
+• The number of registered users never exceeds capacity.
+• Waitlist ordering preserves FIFO behavior.
+• Promotions occur deterministically under identical operation sequences.
+The module must preserve the following invariants:
+• A user may not appear more than once in the system.
+• A user may not simultaneously exist in multiple states.
+• The system state must remain consistent after every operation.
+
+The system must correctly handle non-trivial scenarios such as:
+• Multiple cancellations in sequence.
+• Users attempting to re-register after canceling.
+• Waitlisted users canceling before promotion.
+• Capacity equal to zero.
+• Simultaneous or rapid consecutive operations.
+• Queries during state transitions.
+
+The output consists of the updated registration state and ordered lists of registered and
+waitlisted users after each operation
+```
+
+These are the functional requirements:
+
+```
+1. System must accept a non negative integer at construction that defines the maximum capacity of users who can be registered.
+2. When a user registers and the number of currently registered users is less than the capacity then the system must add this user to the registered list.
+3. When a user registers and the number of currently registered users is more than or equal to the capacity then the system must add this user to the end of the FIFO waitlist.
+4. If a user who is already registered or already on the waitlist and they attempt to register again then the system must reject the request.
+5. When a registered user cancels then the system must remove them, and if the waitlist is not empty then the earliest person in the waitlist must be changed to a registered user and every other user on the waitlist must move down one position.
+6. When a waitlisted user cancels then the system must remove them and shift the users after them in the waitlist down one position.
+7. System must allow querying any user's current state and not modify the state.
+```
+
+These are the constraints:
+
+```
+1. The amount of registered users must never be more than the capacity at any point.
+2. A user must only appear at most once in the entire system.
+3. The waitlist must follow first in first out ordering.
+4. Given an identical sequence of operations the system must produce identical results every time.
+5. Assume negative capacity is not a valid input.
+6. Assume user IDs that are only whitespace are not valid.
+```
+
+This is the acceptance criteria:
+
+```
+AC1:
+Given an event with capacity 5 and 5 users already registered, When a new user registers, Then the user is put on the waitlist.
+Linked Constraint ID(s): C1, C3
+
+AC2:
+Given a user who is already registered, When the same user tries to register again, Then an exception is raised and the system state remains unchanged.
+Linked Constraint ID(s): C2
+
+AC3:
+Given an event at capacity with users "u1" and "u2" in the waitlist in that respective order, When a registered user cancels, Then "u1" is promoted to registered and not "u2".
+Linked Constraint ID(s): C3, C4
+
+AC4:
+Given the same sequence of operations executed twice seperately both with the same starting state, When the final state is compared, Then the final system states are identical
+Linked Constraint ID(s): C4
+
+AC5:
+Given a user who is registered cancels, When that user registers again and the system is at capacity, Then the user is placed at the end of the waitlist.
+Linked Constraint ID(s): C1, C2, C3
+
+AC6:
+Given an event with capacity zero, When any user registers, Then the user is placed on the waitlist right away.
+Linked Constraint ID(s): C1, C5
+
+AC7:
+Given a user ID consisting of only white space, When register is called, Then an exception is raised.
+Linked Constraint ID(s): C6
+```
+}
+
+Response #1: {
+ChatGPT confirmed that the specification was thorough and well-structured. It identified a few potential ambiguities and asked for clarification:
+
+1. What should happen when cancel is called for a user who is not in the system at all (neither registered nor waitlisted)? Should it raise an exception or silently do nothing?
+2. Should the register method return something (e.g. the user's status after registration), or is it void?
+3. For constraint C5, should the constructor actively reject negative capacity with an exception, or just document it as a precondition?
+4. For constraint C6, should whitespace-only user IDs be rejected in cancel and status as well, or only in register?
+
+No code was generated in this response.
+}
+--------------------------------------------------
+
+Prompt #2: {
+Good questions, here are my answers:
+
+1. If cancel is called on a user not in the system it should raise a NotFound exception.
+2. The register method should return a UserStatus indicating whether the user was registered or waitlisted (and their waitlist position if applicable).
+3. The constructor should actively raise a ValueError if a negative capacity is passed.
+4. Only register needs to reject whitespace-only user IDs with a ValueError.
+
+Now please implement the solution. Here is the stub file you need to fill in. Keep the existing class structure, exception classes, and the UserStatus dataclass. Replace all the NotImplementedError raises with actual implementations.
+
+```python
+## Student Name: Brandon Ngo
+## Student ID: 218777714
+
+"""
+Task B: Event Registration with Waitlist (Stub)
+In this lab, you will design and implement an Event Registration with Waitlist system using an LLM assistant as your primary programming collaborator. 
+You are asked to implement a Python module that manages registration for a single event with a fixed capacity. 
+The system must:
+•	Accept a fixed capacity.
+•	Register users until capacity is reached.
+•	Place additional users into a FIFO waitlist.
+•	Automatically promote the earliest waitlisted user when a registered user cancels.
+•	Prevent duplicate registrations.
+•	Allow users to query their current status.
+
+The system must ensure that:
+•	The number of registered users never exceeds capacity.
+•	Waitlist ordering preserves FIFO behavior.
+•	Promotions occur deterministically under identical operation sequences.
+
+The module must preserve the following invariants:
+•	A user may not appear more than once in the system.
+•	A user may not simultaneously exist in multiple states.
+•	The system state must remain consistent after every operation.
+
+The system must correctly handle non-trivial scenarios such as:
+•	Multiple cancellations in sequence.
+•	Users attempting to re-register after canceling.
+•	Waitlisted users canceling before promotion.
+•	Capacity equal to zero.
+•	Simultaneous or rapid consecutive operations.
+•	Queries during state transitions.
+
+The output consists of the updated registration state and ordered lists of registered and waitlisted users after each operation.
+"""
+
+from dataclasses import dataclass
+from typing import List, Optional
+
+
+class DuplicateRequest(Exception):
+    """Raised if a user tries to register but is already registered or waitlisted."""
+    pass
+
+
+class NotFound(Exception):
+    """Raised if a user cannot be found for cancellation (if required by handout)."""
+    pass
+
+
+@dataclass(frozen=True)
+class UserStatus:
+    """
+    state:
+      - "registered"
+      - "waitlisted"
+      - "none"
+    position: 1-based waitlist position if waitlisted; otherwise None
+    """
+    state: str
+    position: Optional[int] = None
+
+
+class EventRegistration:
+    """
+    Students must implement this class per the lab handout.
+    Deterministic ordering is required (e.g., FIFO waitlist, predictable registration order).
+    """
+
+    def __init__(self, capacity: int) -> None:
+        """
+        Args:
+            capacity: maximum number of registered users (>= 0)
+        """
+        # TODO: Initialize internal data structures
+        raise NotImplementedError("EventRegistration.__init__ not implemented yet")
+
+    def register(self, user_id: str) -> UserStatus:
+        """
+        Register a user:
+          - if capacity available -> registered
+          - else -> waitlisted (FIFO)
+
+        Raises:
+            DuplicateRequest if user already exists (registered or waitlisted)
+        """
+        # TODO: Implement per lab handout
+        raise NotImplementedError("register not implemented yet")
+
+    def cancel(self, user_id: str) -> None:
+        """
+        Cancel a user:
+          - if registered -> remove and promote earliest waitlisted user (if any)
+          - if waitlisted -> remove from waitlist
+
+        Raises:
+            NotFound if user is not registered or waitlisted
+        """
+        # TODO: Implement per lab handout
+        raise NotImplementedError("cancel not implemented yet")
+
+    def status(self, user_id: str) -> UserStatus:
+        """
+        Return status of a user:
+          - registered
+          - waitlisted with position (1-based)
+          - none
+        """
+        # TODO: Implement per lab handout
+        raise NotImplementedError("status not implemented yet")
+
+    def snapshot(self) -> dict:
+        """
+        Return a deterministic snapshot of internal state.
+        """
+        # TODO: Implement if required/allowed
+        raise NotImplementedError("snapshot not implemented yet")
+```
+}
+
+Response #2: {
+ChatGPT provided the full implementation of solution.py. It replaced all the NotImplementedError stubs with working code:
+
+- __init__: Validates capacity is non-negative (raises ValueError if negative), stores capacity, and initializes two lists: _registered and _waitlist.
+- register: Validates user_id is not empty or whitespace-only (raises ValueError), checks if user already exists in _registered or _waitlist (raises DuplicateRequest), then either appends to _registered if under capacity or appends to _waitlist and returns the appropriate UserStatus.
+- cancel: Checks if user is in _registered first — if so removes them and promotes the earliest waitlisted user (if any). Then checks _waitlist and removes if found. If user is in neither, raises NotFound.
+- status: Returns UserStatus("registered") if in _registered, UserStatus("waitlisted", position) with 1-based index if in _waitlist, or UserStatus("none") otherwise.
+- snapshot: Returns a dict with copies of the registered and waitlist lists.
+
+I accepted this implementation as it matched all my requirements and constraints. I copied it into solution.py.
+}
+--------------------------------------------------
+
+Prompt #3: {
+Now I need you to write additional test cases for this implementation. Here are the existing test cases that were provided with the project (they import from "solution" now). I need you to add at least 5 more tests after the comment block at the bottom. The additional tests should cover edge cases from my acceptance criteria and constraints. Make sure to cover things like:
+- Double cancellation (cancelling a user who already cancelled)
+- Re-registration after cancellation (AC5)
+- Cancelling a registered user when the waitlist is empty
+- Multiple sequential cancellations with promotions
+- Querying the status of an unknown user
+- Cancelling a waitlisted user in a zero-capacity event
+- Negative capacity raising ValueError
+- Whitespace user IDs raising ValueError (AC7)
+- All users cancelling leaving the system empty
+
+Here are the existing tests:
+
+```python
+import pytest
+
+from solution import EventRegistration, UserStatus, DuplicateRequest, NotFound
+
+
+def test_register_until_capacity_then_waitlist_fifo_positions():
+    er = EventRegistration(capacity=2)
+
+    s1 = er.register("u1")
+    s2 = er.register("u2")
+    s3 = er.register("u3")
+    s4 = er.register("u4")
+
+    assert s1 == UserStatus("registered")
+    assert s2 == UserStatus("registered")
+    assert s3 == UserStatus("waitlisted", 1)
+    assert s4 == UserStatus("waitlisted", 2)
+
+    snap = er.snapshot()
+    assert snap["registered"] == ["u1", "u2"]
+    assert snap["waitlist"] == ["u3", "u4"]
+
+
+def test_cancel_registered_promotes_earliest_waitlisted_fifo():
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    er.register("u2")  # waitlist
+    er.register("u3")  # waitlist
+
+    er.cancel("u1")  # should promote u2
+
+    assert er.status("u1") == UserStatus("none")
+    assert er.status("u2") == UserStatus("registered")
+    assert er.status("u3") == UserStatus("waitlisted", 1)
+
+    snap = er.snapshot()
+    assert snap["registered"] == ["u2"]
+    assert snap["waitlist"] == ["u3"]
+
+
+def test_duplicate_register_raises_for_registered_and_waitlisted():
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    with pytest.raises(DuplicateRequest):
+        er.register("u1")
+
+    er.register("u2")  # waitlisted
+    with pytest.raises(DuplicateRequest):
+        er.register("u2")
+
+
+def test_waitlisted_cancel_removes_and_updates_positions():
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    er.register("u2")  # waitlist pos1
+    er.register("u3")  # waitlist pos2
+
+    er.cancel("u2")    # remove from waitlist
+
+    assert er.status("u2") == UserStatus("none")
+    assert er.status("u3") == UserStatus("waitlisted", 1)
+
+    snap = er.snapshot()
+    assert snap["registered"] == ["u1"]
+    assert snap["waitlist"] == ["u3"]
+
+
+def test_capacity_zero_all_waitlisted_and_promotion_never_happens():
+    er = EventRegistration(capacity=0)
+    assert er.register("u1") == UserStatus("waitlisted", 1)
+    assert er.register("u2") == UserStatus("waitlisted", 2)
+
+    # No one can ever be registered when capacity=0
+    assert er.status("u1") == UserStatus("waitlisted", 1)
+    assert er.status("u2") == UserStatus("waitlisted", 2)
+    assert er.snapshot()["registered"] == []
+
+    # Cancel unknown should raise NotFound
+    with pytest.raises(NotFound):
+        er.cancel("missing")
+
+
+
+#################################################################################
+# Add your own additional tests here to cover more cases and edge cases as needed.
+#################################################################################
+```
+}
+
+Response #3: {
+ChatGPT provided 9 additional test functions to add after the comment block:
+
+1. test_double_cancellation_raises_not_found — Verifies that cancelling a user who was already cancelled raises NotFound. (Constraint C2)
+2. test_re_registration_after_cancellation — Tests that a user who cancelled can re-register and ends up waitlisted if at capacity. (AC5, Constraints C1, C2, C3)
+3. test_cancel_registered_with_empty_waitlist — Tests that cancelling a registered user when no one is on the waitlist simply removes them without error. (Constraint C1)
+4. test_multiple_sequential_cancellations_with_promotions — Tests a chain of cancellations each triggering a promotion from the waitlist. (Constraints C1, C3)
+5. test_status_unknown_user_returns_none — Confirms querying a user not in the system returns UserStatus("none") without raising. (Constraint C2)
+6. test_cancel_waitlisted_in_zero_capacity_no_promotion — In a zero-capacity event, cancelling a waitlisted user does not promote anyone to registered. (Constraints C1, C5)
+7. test_negative_capacity_raises_value_error — Confirms that passing a negative capacity raises ValueError. (Constraint C5)
+8. test_whitespace_user_id_raises — Tests that empty string and whitespace-only user IDs raise ValueError on register. (AC7, Constraint C6)
+9. test_all_users_cancel_system_empty — After all users cancel (including promotions happening along the way), the system is completely empty. (Constraints C1, C2)
+
+I accepted all the tests and added them to tests.py. All 14 tests pass when run with pytest.
+}
 --------------------------------------------------
