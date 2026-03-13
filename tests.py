@@ -1,6 +1,6 @@
 import pytest
 
-from solution import EventRegistration, UserStatus, DuplicateRequest, NotFound
+from solution import EventRegistration, UserStatus, DuplicateRequest, NotFound, CancelResult
 
 
 def test_register_until_capacity_then_waitlist_fifo_positions():
@@ -195,3 +195,124 @@ def test_all_users_cancel_system_empty():
     assert er.status("u1") == UserStatus("none")
     assert er.status("u2") == UserStatus("none")
     assert er.status("u3") == UserStatus("none")
+
+
+#################################################################################
+# Lab 9 — Persona-derived tests
+#################################################################################
+
+
+# Covers C5, AC7
+def test_cancel_returns_promotion_info():
+    """Mo: Cancel must report who was promoted from the waitlist."""
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    er.register("u2")  # waitlisted
+
+    result = er.cancel("u1")
+
+    assert isinstance(result, CancelResult)
+    assert result.cancelled_user == "u1"
+    assert result.promoted_user == "u2"
+    assert "promoted" in result.reason.lower()
+    assert "u2" in result.reason
+
+
+# Covers C5, AC8
+def test_cancel_no_promotion_reports_no_promoted_user():
+    """Mo: Cancel with empty waitlist must clearly indicate no promotion."""
+    er = EventRegistration(capacity=2)
+    er.register("u1")
+
+    result = er.cancel("u1")
+
+    assert isinstance(result, CancelResult)
+    assert result.cancelled_user == "u1"
+    assert result.promoted_user is None
+    assert "no waitlisted" in result.reason.lower()
+
+
+# Covers C7, AC9
+def test_event_log_records_all_operations():
+    """Mo/Jane: Event log must capture every register and cancel operation."""
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    er.register("u2")
+    er.cancel("u1")
+
+    log = er.get_event_log()
+
+    assert len(log) == 3
+    assert log[0]["operation"] == "register"
+    assert log[0]["user_id"] == "u1"
+    assert log[0]["result"] == "registered"
+    assert log[1]["operation"] == "register"
+    assert log[1]["user_id"] == "u2"
+    assert log[1]["result"] == "waitlisted"
+    assert log[2]["operation"] == "cancel"
+    assert log[2]["user_id"] == "u1"
+    assert log[2]["result"] == "cancelled"
+
+
+# Covers C7, AC9
+def test_event_log_entries_include_reasons():
+    """Mo: Every log entry must include a non-empty explanation."""
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+    er.register("u2")
+
+    log = er.get_event_log()
+
+    for entry in log:
+        assert "reason" in entry
+        assert isinstance(entry["reason"], str)
+        assert len(entry["reason"]) > 0
+
+
+# Covers C2, C8, AC4, AC11
+def test_deterministic_log_on_repeated_sequences():
+    """Jane/Mo: Identical operation sequences must produce identical logs and state."""
+    def run_sequence():
+        er = EventRegistration(capacity=1)
+        er.register("u1")
+        er.register("u2")
+        er.cancel("u1")
+        return er.get_event_log(), er.snapshot()
+
+    log1, snap1 = run_sequence()
+    log2, snap2 = run_sequence()
+
+    assert log1 == log2
+    assert snap1 == snap2
+
+
+# Covers C6, AC10 (Edge case: EC5)
+def test_failed_duplicate_register_logged():
+    """Mo: Duplicate registration attempts must be logged even though they raise."""
+    er = EventRegistration(capacity=1)
+    er.register("u1")
+
+    with pytest.raises(DuplicateRequest):
+        er.register("u1")
+
+    log = er.get_event_log()
+    assert len(log) == 2
+    assert log[1]["operation"] == "register"
+    assert log[1]["result"] == "rejected"
+    assert "already" in log[1]["reason"].lower()
+
+
+# Covers C5, C6, AC10 (Edge case: EC6)
+def test_failed_cancel_unknown_user_logged():
+    """Mo: Cancellation of unknown user must be logged even though it raises NotFound."""
+    er = EventRegistration(capacity=1)
+
+    with pytest.raises(NotFound):
+        er.cancel("ghost")
+
+    log = er.get_event_log()
+    assert len(log) == 1
+    assert log[0]["operation"] == "cancel"
+    assert log[0]["user_id"] == "ghost"
+    assert log[0]["result"] == "rejected"
+    assert "not found" in log[0]["reason"].lower()
