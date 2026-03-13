@@ -61,6 +61,19 @@ class UserStatus:
     position: Optional[int] = None
 
 
+@dataclass(frozen=True)
+class CancelResult:
+    """
+    Result of a cancel operation providing transparency into what happened.
+    cancelled_user: the user who was removed
+    promoted_user: the user promoted from waitlist to registered (if any)
+    reason: human-readable explanation of the action taken
+    """
+    cancelled_user: str
+    promoted_user: Optional[str] = None
+    reason: str = ""
+
+
 class EventRegistration:
     """
     Students must implement this class per the lab handout.
@@ -77,6 +90,7 @@ class EventRegistration:
         self._capacity = capacity
         self._registered: List[str] = []
         self._waitlist: List[str] = []
+        self._event_log: List[dict] = []
 
     def register(self, user_id: str) -> UserStatus:
         """
@@ -91,35 +105,59 @@ class EventRegistration:
             raise ValueError("User ID must not be empty or whitespace-only")
 
         if user_id in self._registered or user_id in self._waitlist:
+            self._log("register", user_id, "rejected",
+                      f"User '{user_id}' is already in the system")
             raise DuplicateRequest(f"User '{user_id}' is already in the system")
 
         if len(self._registered) < self._capacity:
             self._registered.append(user_id)
+            self._log("register", user_id, "registered",
+                      f"User '{user_id}' registered successfully "
+                      f"({len(self._registered)}/{self._capacity} slots filled)")
             return UserStatus("registered")
 
         self._waitlist.append(user_id)
-        return UserStatus("waitlisted", len(self._waitlist))
+        position = len(self._waitlist)
+        self._log("register", user_id, "waitlisted",
+                  f"Event at capacity ({self._capacity}/{self._capacity}). "
+                  f"User '{user_id}' added to waitlist at position {position}")
+        return UserStatus("waitlisted", position)
 
-    def cancel(self, user_id: str) -> None:
+    def cancel(self, user_id: str) -> CancelResult:
         """
         Cancel a user:
           - if registered -> remove and promote earliest waitlisted user (if any)
           - if waitlisted -> remove from waitlist
+
+        Returns:
+            CancelResult with details about the cancellation and any promotion
 
         Raises:
             NotFound if user is not registered or waitlisted
         """
         if user_id in self._registered:
             self._registered.remove(user_id)
+            promoted = None
             if self._waitlist:
                 promoted = self._waitlist.pop(0)
                 self._registered.append(promoted)
-            return
+                reason = (f"User '{user_id}' removed from registered. "
+                          f"User '{promoted}' promoted from waitlist to registered")
+            else:
+                reason = (f"User '{user_id}' removed from registered. "
+                          f"No waitlisted users to promote")
+            self._log("cancel", user_id, "cancelled", reason)
+            return CancelResult(cancelled_user=user_id,
+                                promoted_user=promoted, reason=reason)
 
         if user_id in self._waitlist:
             self._waitlist.remove(user_id)
-            return
+            reason = f"User '{user_id}' removed from waitlist"
+            self._log("cancel", user_id, "cancelled", reason)
+            return CancelResult(cancelled_user=user_id, reason=reason)
 
+        self._log("cancel", user_id, "rejected",
+                  f"User '{user_id}' not found in the system")
         raise NotFound(f"User '{user_id}' not found in the system")
 
     def status(self, user_id: str) -> UserStatus:
@@ -146,3 +184,19 @@ class EventRegistration:
             "registered": list(self._registered),
             "waitlist": list(self._waitlist),
         }
+
+    def get_event_log(self) -> List[dict]:
+        """
+        Return a copy of the operation log for auditing and transparency.
+        Each entry contains: operation, user_id, result, and reason.
+        """
+        return list(self._event_log)
+
+    def _log(self, operation: str, user_id: str, result: str,
+             reason: str) -> None:
+        self._event_log.append({
+            "operation": operation,
+            "user_id": user_id,
+            "result": result,
+            "reason": reason,
+        })
