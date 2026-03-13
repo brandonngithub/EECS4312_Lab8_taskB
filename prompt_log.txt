@@ -368,3 +368,136 @@ ChatGPT provided 9 additional test functions to add after the comment block:
 I accepted all the tests and added them to tests.py. All 14 tests pass when run with pytest.
 }
 --------------------------------------------------
+
+##############################################################################
+# Lab 9 — Persona-Aware Prompting (Tasks 6–8)
+##############################################################################
+
+Prompt #4: {
+I am revisiting my Event Registration with Waitlist system from Lab 8 for Lab 9. Before asking you to generate any code, I need you to review my specification for completeness and identify any issues.
+
+Here is a short description of the system:
+The system manages user registrations for a single event with a fixed capacity. Users can register, cancel, and query their status. When the event is full, additional users are placed on a FIFO waitlist. Cancelling a registered user automatically promotes the earliest waitlisted user.
+
+Here are two user personas:
+
+Persona 1 — Jane Adams (Primary User):
+A busy professional who trusts the system to resolve conflicts automatically, prefers concise outputs, and wants predictable and stable ordering. Her pain points are receiving duplicate notifications, inconsistent system behavior, and having to manually resolve conflicts.
+
+Persona 2 — Mo Rodriguez (Edge User):
+A user with accessibility needs and heightened sensitivity to uncertainty. Mo carefully reviews outputs and seeks explanations for system decisions. Mo needs deterministic behavior, clear explanations for promotions and changes, and explicit handling of edge cases. Pain points include not understanding why the system changed an action, silent failures, and inconsistent responses.
+
+Here are the constraints I derived from the personas:
+
+C1: The number of registered users must never exceed the capacity at any point, and promotions must happen automatically without user intervention. (Jane — trusts system to resolve conflicts automatically)
+C2: Given an identical sequence of operations, the system must produce identical results every time. (Mo — stress from arbitrary outcomes)
+C3: The waitlist must follow strict FIFO ordering for both placement and promotion. (Jane — predictable and stable ordering)
+C4: A user must only appear at most once in the entire system; duplicate registration attempts must be rejected. (Jane — no duplicate messages)
+C5: When a cancellation causes a waitlist promotion, the system must report which user was promoted and provide a human-readable explanation. (Mo — needs to understand why the system changed an action)
+C6: Failed operations must be explicitly logged with a clear reason before an exception is raised. The system must never silently discard an action. (Mo — silent failures)
+C7: The system must maintain an operation log recording every operation with its type, user ID, result, and reason. (Mo — carefully reviews outputs and seeks explanations)
+C8: Identical operation sequences must produce identical event logs and system states across independent runs. (Jane — inconsistent behavior in similar situations)
+
+And here are my acceptance criteria:
+
+AC1: Given capacity 5 with 5 registered, when a new user registers, then they are waitlisted. (C1, C3)
+AC2: Given a registered user, when the same user registers again, then DuplicateRequest is raised and state is unchanged. (C4)
+AC3: Given event at capacity with "u1" and "u2" on waitlist, when a registered user cancels, then "u1" is promoted. (C2, C3)
+AC4: Given the same operation sequence run twice, the final system states are identical. (C2, C8)
+AC5: Given a user who cancels and re-registers at capacity, then they are placed at the end of the waitlist. (C1, C3, C4)
+AC6: Given capacity zero, any registration results in waitlist placement. (C1)
+AC7: Given a registered user cancels with waitlisted users, the result reports the promoted user with a reason. (C5)
+AC8: Given a registered user cancels with no waitlisted users, the result reports no promotion with a reason. (C5)
+AC9: Every operation produces a log entry with operation type, user_id, result, and reason. (C6, C7)
+AC10: A failed duplicate registration or unknown-user cancellation is logged with a rejection reason before the exception is raised. (C6)
+AC11: Given the same operation sequence run twice, the event logs are identical. (C2, C8)
+
+Please review this specification and identify:
+- missing constraints
+- ambiguous requirements
+- unhandled edge cases
+
+Do not generate any code yet.
+}
+
+Response #4: {
+ChatGPT confirmed the specification was comprehensive and well-structured. It identified a few potential issues:
+
+1. The cancel method in my Lab 8 code returns None, which does not support C5 or AC7/AC8. It suggested changing the return type to a structured result that includes the cancelled user, promoted user, and a reason string.
+2. There is no event log or logging mechanism in the Lab 8 code, so C6, C7, AC9, and AC10 are not supported at all. It recommended adding an internal log list and a get_event_log() method.
+3. It asked whether the event log should also record failed operations (e.g., duplicate registration, unknown-user cancellation) and I confirmed it should.
+4. It noted that EC6 (cancelling an unknown user) should also be explicitly logged before raising NotFound, not just silently raising.
+
+Decision: Accept. These are valid gaps between my Lab 8 implementation and the new persona-derived constraints.
+}
+--------------------------------------------------
+
+Prompt #5: {
+Good observations. Based on your review I am making the following revisions to my requirements:
+
+1. FR8 (new): When a registered user cancels, the system must report which user was promoted from the waitlist and provide an explanation of the action.
+2. FR9 (new): When a registered user cancels and there are no users in the waitlist, the system must state that no users were promoted.
+3. FR10 (new): The system must keep a record of every operation with the operation type, user_ID, result, and reason.
+4. FR11 (new): The system must log failed operations with a reason before an exception is raised.
+5. EC5 (new): Duplicate registration attempt must be logged with a clear rejection reason before the exception is raised.
+6. EC6 (new): Cancellation of an unknown user must be logged with a rejection reason before the NotFound exception is raised.
+7. EC7 (new): Multiple cancellations each triggering a promotion must produce a complete and correct event log.
+
+I will add a CancelResult dataclass so that cancel() returns structured information about what happened. I will also add an _event_log list and a get_event_log() method for auditing.
+
+Please confirm these revisions make sense and then implement the updated solution.py. Keep the existing class structure and the UserStatus and exception classes. Add the CancelResult dataclass and modify the EventRegistration class to support:
+- cancel() returning CancelResult instead of None
+- Logging every operation (register, cancel) in _event_log with operation, user_id, result, and reason
+- Logging failed operations (duplicate register, cancel unknown user) before raising the exception
+- A get_event_log() method that returns a copy of the log
+
+Here is my current solution.py from Lab 8:
+
+[pasted the Lab 8 solution.py content]
+}
+
+Response #5: {
+ChatGPT confirmed the revisions were sound and provided the updated solution.py. The key changes it made:
+
+- Added CancelResult dataclass with fields: cancelled_user (str), promoted_user (Optional[str]), reason (str).
+- Added self._event_log: List[dict] = [] in __init__.
+- In register(): added self._log() calls for successful registration, waitlisting, and rejected duplicate attempts (logged before raising DuplicateRequest).
+- Changed cancel() return type from None to CancelResult. Now returns a CancelResult with the cancelled user, any promoted user, and a human-readable reason. Logs all cancel operations including rejected (not found) cases before raising NotFound.
+- Added get_event_log() method returning a copy of the log.
+- Added private _log() helper method.
+
+Decision: Accept. I copied the updated implementation into solution.py. It satisfies all the new persona-derived constraints (C5–C8) and functional requirements (FR8–FR11).
+}
+--------------------------------------------------
+
+Prompt #6: {
+Now I need you to write additional persona-derived tests for Lab 9. These tests should go in tests.py after the existing Lab 8 tests. Each test must verify a specific persona-derived constraint or acceptance criterion. Include a comment above each test indicating which constraint and acceptance criterion it covers.
+
+The tests must cover:
+1. Cancel returning promotion info (C5, AC7) — Mo needs to see who was promoted and why.
+2. Cancel with empty waitlist reporting no promotion (C5, AC8) — Mo needs clear indication when nothing was promoted.
+3. Event log recording all operations (C7, AC9) — Mo reviews outputs and seeks explanations.
+4. Event log entries including non-empty reasons (C7, AC9) — Mo needs explanations.
+5. Deterministic logs on repeated operation sequences (C2, C8, AC4, AC11) — Jane/Mo need consistent behavior.
+6. Failed duplicate registration logged before raising (C6, AC10, EC5) — Mo needs no silent failures.
+7. Failed cancel of unknown user logged before raising (C5, C6, AC10, EC6) — Mo needs no silent failures.
+
+The tests must import CancelResult from solution and use it to verify cancel return values. Here are the existing tests for context:
+
+[pasted the Lab 8 tests.py content including the 14 existing tests]
+}
+
+Response #6: {
+ChatGPT provided 7 new test functions with traceability comments above each one:
+
+1. test_cancel_returns_promotion_info (C5, AC7) — Verifies cancel returns a CancelResult with the promoted user and a reason containing "promoted".
+2. test_cancel_no_promotion_reports_no_promoted_user (C5, AC8) — Verifies cancel with empty waitlist returns CancelResult with promoted_user=None and reason containing "no waitlisted".
+3. test_event_log_records_all_operations (C7, AC9) — Verifies the event log has one entry per operation with correct operation, user_id, and result fields.
+4. test_event_log_entries_include_reasons (C7, AC9) — Verifies every log entry has a non-empty reason string.
+5. test_deterministic_log_on_repeated_sequences (C2, C8, AC4, AC11) — Runs the same sequence twice and asserts both logs and snapshots are identical.
+6. test_failed_duplicate_register_logged (C6, AC10, EC5) — Verifies a duplicate registration is logged as "rejected" with "already" in the reason before DuplicateRequest is raised.
+7. test_failed_cancel_unknown_user_logged (C5, C6, AC10, EC6) — Verifies cancelling an unknown user is logged as "rejected" with "not found" in the reason before NotFound is raised.
+
+Decision: Accept. I added all 7 tests to tests.py under a "Lab 9 — Persona-derived tests" section. All 21 tests pass when run with pytest.
+}
+--------------------------------------------------

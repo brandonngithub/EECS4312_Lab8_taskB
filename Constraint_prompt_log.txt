@@ -1,0 +1,22 @@
+## Student Name: Brandon Ngo
+## Student ID: 218777714
+
+Prompt 1: {
+I have two user personas for my Event Registration with Waitlist system. I need to derive at least 8 testable system constraints from their behaviors, needs, and pain points. Can you help me brainstorm what kinds of constraints could be derived from each persona?
+
+Persona 1 — Jane Adams (Primary User): Busy professional who trusts the system to handle conflicts automatically, wants predictable ordering, prefers concise outputs, and dislikes duplicate notifications, inconsistent behavior, and manual conflict resolution.
+
+Persona 2 — Mo Rodriguez (Edge User): User with accessibility needs who carefully reviews outputs, seeks explanations for system decisions, needs deterministic behavior, clear explanations for changes, explicit edge case handling, and dislikes silent failures, unexplained changes, and inconsistent responses.
+}
+Purpose: Brainstorm possible constraints from both personas before writing the persona–constraint table.
+Response summary:
+ChatGPT suggested several constraint categories: automatic conflict resolution and promotion (Jane), deterministic ordering and results (both), duplicate prevention (Jane), transparent cancel feedback showing who was promoted and why (Mo), logging failed operations instead of silent failure (Mo), full operation audit log (Mo), and consistent behavior across repeated sequences (Jane). It organized them by persona attribute and suggested testable phrasings for each.
+
+--------------------------------------------------
+
+Prompt 2: {
+For the constraint about the system maintaining an operation log, is that testable enough or is it too vague? Also, is "the system must report which user was promoted" specific enough to be a constraint, or is that more of a functional requirement?
+}
+Purpose: Check if drafted constraints are testable and properly scoped as constraints vs. functional requirements.
+Response summary:
+ChatGPT clarified that "maintain an operation log" is testable if I specify what each log entry must contain (operation type, user ID, result, reason) and that the log length must equal the number of operations performed. It also said that "report which user was promoted" works as a constraint if tied to the persona need (Mo's need for transparency), but the specific return type or format would be a functional requirement. It recommended keeping both: the constraint states the system must provide promotion explanations (derived from Mo), and the functional requirement specifies the CancelResult structure.
