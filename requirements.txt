@@ -1,0 +1,189 @@
+## 1. Problem Understanding
+
+System purpose:
+The system is an event registration with waitlist module in Python that manages user registrations for a single event with fixed capacity.
+
+Inputs to the system:
+- capacity (int): maximum number of registered users, must be >= 0
+- user_id (str): string identifier for a user, used by register(), cancel(), and status()
+
+Outputs produced by the system:
+- register(user_id) returns the user's state after registering which could be "registered" or "waitlisted".
+- cancel(user_id) returns the cancelled user's ID, the promoted user's ID if any, and an explanation of what happened.
+- status(user_id) returns the user's current state which could be "registered", "waitlisted", or "none".
+- snapshot() returns the current state of the entire registration system where you can see which user IDs are registered and which are waitlisted and in what order.
+- get_event_log() returns a list of every operation performed on the system.
+
+Primary goal of the system:
+To handle user sign ups, maintain a FIFO waitlist, automatically promote users when cancellations happen, prevent duplicates, ensure data consistency, and provide transparent, explainable feedback for every operation.
+
+---
+
+## 2. Assumptions
+
+A1: Negative capacity is not a valid input.
+A2: User IDs that are only whitespace are not valid.
+A3: User IDs are case-sensitive strings ("Alice" and "alice" are distinct users).
+A4: All operations execute sequentially in a single thread.
+A5: There is no maximum waitlist size.
+A6: The system has no persistence; state exists only in memory for the lifetime of the object.
+
+---
+
+## 3. Functional Requirements
+
+FR1: System must accept a non negative integer at construction that defines the maximum capacity of users who can be registered.
+FR2: When a user registers and the number of currently registered users is less than the capacity then the system must add this user to the registered list.
+FR3: When a user registers and the number of currently registered users is more than or equal to the capacity then the system must add this user to the end of the FIFO waitlist.
+FR4: If a user who is already registered or already on the waitlist and they attempt to register again then the system must reject the request.
+FR5: When a registered user cancels then the system must remove them, and if the waitlist is not empty then the earliest person in the waitlist must be changed to a registered user and every other user on the waitlist must move down one position.
+FR6: When a waitlisted user cancels then the system must remove them and shift the users after them in the waitlist down one position.
+FR7: System must allow querying any user's current state and not modify the state.
+FR8: When a registered user cancels, the system must report which user was promoted from the waitlist and provide an explanation of the action.
+FR9: When a registered user cancels and there are no users in the waitlist, the system must state that no users were promoted.
+FR10: The system must keep a record of every operation with the operation type, user_ID, result, and reason.
+FR11: The system must log failed operations with a reason before an exception is raised.
+
+---
+
+## 4. System Constraints
+
+C1: The number of registered users must never exceed the capacity at any point, and promotions must happen automatically without user intervention.
+Derived from persona attribute: Jane — "User trusts the system to resolve conflicts and enforce rules automatically" (Need)
+
+C2: Given an identical sequence of operations, the system must produce identical results every time.
+Derived from persona attribute: Mo — "User experiences stress when outcomes appear arbitrary or unexplained" (Pain Point)
+
+C3: The waitlist must follow strict first in, first out ordering for both placement and promotion.
+Derived from persona attribute: Jane — "User wants predictable and stable ordering of system decisions" (Need)
+
+C4: A user must only appear at most once in the entire system, duplicate registration attempts must be rejected.
+Derived from persona attribute: Jane — "User dislikes receiving too many notifications or duplicate system messages" (Pain Point)
+
+C5: When a cancellation causes a waitlist promotion, the system must report which user was promoted and provide a human-readable explanation.
+Derived from persona attribute: Mo — "User dislikes not understanding why the system changed or rejected an action" (Pain Point)
+
+C6: Failed operations must be explicitly logged with a clear reason before an exception is raised. The system must never silently discard an action.
+Derived from persona attribute: Mo — "User dislikes silent failures or dropped requests" (Pain Point)
+
+C7: The system must maintain an operation log recording every operation with its type, user ID, result, and reason.
+Derived from persona attribute: Mo — "User carefully reviews outputs and seeks explanations for system decisions" (Behavior)
+
+C8: Identical operation sequences must produce identical event logs and system states across independent runs.
+Derived from persona attribute: Jane — "User dislikes when systems behave inconsistently in similar situations" (Pain Point)
+
+---
+
+## 5. Acceptance Criteria
+
+AC1:
+Given an event with capacity 5 and 5 users already registered, When a new user registers, Then the user is put on the waitlist.
+Linked Constraint ID(s): C1, C3
+
+AC2:
+Given a user who is already registered, When the same user tries to register again, Then an exception is raised and the system state remains unchanged.
+Linked Constraint ID(s): C4
+
+AC3:
+Given an event at capacity with users "u1" and "u2" in the waitlist in that respective order, When a registered user cancels, Then "u1" is promoted to registered and not "u2".
+Linked Constraint ID(s): C2, C3
+
+AC4:
+Given the same sequence of operations executed twice seperately both with the same starting state, When the final state is compared, Then the final system states are identical.
+Linked Constraint ID(s): C2, C8
+
+AC5:
+Given a user who is registered cancels, When that user registers again and the system is at capacity, Then the user is placed at the end of the waitlist.
+Linked Constraint ID(s): C1, C3, C4
+
+AC6:
+Given an event with capacity zero, When any user registers, Then the user is placed on the waitlist right away.
+Linked Constraint ID(s): C1
+
+AC7:
+Given a registered user cancels and there are users on the waitlist, When the cancel completes, Then the system returns the promoted user with a reason.
+Linked Constraint ID(s): C5
+
+AC8:
+Given a registered user cancels and the waitlist is empty, When the cancel completes, Then the system returns no promoted user with a reason.
+Linked Constraint ID(s): C5
+
+AC9:
+Given a sequence of operations, When get_event_log() is called, Then the log contains one entry per operation with operation type, user_ID, result, and reason.
+Linked Constraint ID(s): C6, C7
+
+AC10:
+Given a duplicate registration attempt, When the system rejects it, Then the failed operation is logged with a reason before an exception is raised.
+Linked Constraint ID(s): C6
+
+AC11:
+Given the same sequence of operations executed twice seperately both with the same starting state, When the event logs are compared, Then the logs are identical.
+Linked Constraint ID(s): C2, C8
+
+---
+
+## 6. Edge Cases
+
+EC1:
+Description: Capacity is zero, every user must be waitlisted and no promotion can ever happen.
+Expected system behavior: All register() calls return "waitlisted" status. Registered list always empty.
+Linked Constraint ID(s): C1
+Covered by Acceptance Criteria ID(s): AC6
+
+EC2:
+Description: Duplicate registration, a user who is already in the system attempts to register again then the system must raise an error and leave the state unchanged.
+Expected system behavior: DuplicateRequest exception raised, no state change.
+Linked Constraint ID(s): C4
+Covered by Acceptance Criteria ID(s): AC2
+
+EC3:
+Description: Double cancellation, a user cancels successfully then tries to cancel again with the same user ID then the second call must raise an exception.
+Expected system behavior: NotFound exception raised on the second cancel.
+Linked Constraint ID(s): C4
+Covered by Acceptance Criteria ID(s): AC2
+
+EC4:
+Description: Re-registration after cancellation, a user cancels and then registers again then the system must treat them as a brand-new user.
+Expected system behavior: User placed at end of waitlist if at capacity, or registered if under capacity. No memory of previous status.
+Linked Constraint ID(s): C1, C3, C4
+Covered by Acceptance Criteria ID(s): AC5
+
+EC5:
+Description: Duplicate registration attempt must be logged with a clear rejection reason before the exception is raised.
+Expected system behavior: Event log contains a "rejected" entry with reason before DuplicateRequest is raised.
+Linked Constraint ID(s): C6, C7
+Covered by Acceptance Criteria ID(s): AC10
+
+EC6:
+Description: Cancellation of an unknown user must be logged with a rejection reason before the NotFound exception is raised rather than failing silently.
+Expected system behavior: Event log contains a "rejected" entry with reason before NotFound is raised.
+Linked Constraint ID(s): C5, C6
+Covered by Acceptance Criteria ID(s): AC10
+
+EC7:
+Description: Multiple cancellations each triggering a promotion must produce a complete and correct event log with one entry per operation.
+Expected system behavior: Each cancel produces a log entry identifying the promoted user. Log length equals total number of operations.
+Linked Constraint ID(s): C5, C7
+Covered by Acceptance Criteria ID(s): AC7, AC9
+
+---
+
+## 7. Traceability
+
+FR1 → C1 → AC1, AC6
+FR2 → C1, C3 → AC1
+FR3 → C1, C3 → AC1, AC6
+FR4 → C4 → AC2
+FR5 → C1, C3, C5 → AC3, AC5, AC7
+FR6 → C3 → AC5
+FR7 → C2 → AC4
+FR8 → C5 → AC7
+FR9 → C5 → AC8
+FR10 → C7 → AC9
+FR11 → C6 → AC10
+
+---
+
+## Revision Notes
+
+(No revisions were necessary during implementation or testing. All tests passed on the first run against the implemented solution.)
